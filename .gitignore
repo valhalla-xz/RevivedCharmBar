@@ -1,0 +1,10 @@
+*.obj
+*.exe
+*.res
+*.pdb
+*.bmp
+/*.png
+*.zip
+shell-test.txt
+/dist/
+/.vs/
