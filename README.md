@@ -18,6 +18,8 @@ RevivedCharmBar runs as a standalone C++ desktop app. It uses Win32, Direct2D an
 2. Press **Win+C** or **Ctrl+Alt+C**, or click the blue tray icon. With a mouse, pause at the upper-right corner and move down, or start at the lower-right corner and move up.
 3. Use the arrow keys or Tab to navigate, Enter to select, Backspace to go back and Esc to dismiss. Right-click the tray icon and choose **Exit** to quit.
 
+Hover over a charm, select it with the keyboard or open a flyout, and the bar stays visible for **10 seconds** after the pointer leaves. Moving back cancels the countdown. Esc or a click in another window dismisses it immediately. Hints and an unselected bar still close quickly.
+
 ## What opens
 
 | Charm | Action |

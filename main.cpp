@@ -456,7 +456,7 @@ bool setupShare(HWND);
 void releaseShare();
 bool share(HWND);
 
-bool keyboardMode = false, blocked = false;
+bool blocked = false;
 int pressed = -1, pressedPage = -1;
 UINT taskbar;
 unsigned winCCount = 0;
@@ -482,7 +482,6 @@ void dismiss(bool immediate = false)
 {
     pressed = -1;
     active = false;
-    keyboardMode = false;
     away = 0;
     if (immediate || !prefs.animations)
     {
@@ -504,7 +503,6 @@ void openBar(bool preview)
     page = hover = -1;
     away = 0;
     active = true;
-    keyboardMode = !preview;
     SetWindowLongPtr(bar, GWL_EXSTYLE,
                      WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
                          (preview ? WS_EX_TRANSPARENT | WS_EX_NOACTIVATE : 0));
@@ -649,10 +647,11 @@ void invoke(int i)
 {
     if (i < 0)
         return;
+    away = 0;
     if (i == 99)
     {
+        hover = page;
         page = -1;
-        hover = -1;
         render();
         return;
     }
@@ -696,6 +695,20 @@ void invoke(int i)
     }
     showSettings(deviceItems[i].uri);
 }
+// A flyout keeps its parent charm selected even over empty space.
+void updateLeaveTimer(bool inside, ULONGLONG now)
+{
+    if (inside)
+    {
+        away = 0;
+        return;
+    }
+    if (!away)
+        away = now;
+    const int delay = hint ? hintLeave : (page >= 0 || hover >= 0) ? selectedLeaveDelay : leaveDelay;
+    if (now - away >= static_cast<ULONGLONG>(delay))
+        dismiss();
+}
 void step(POINT p)
 {
     auto m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
@@ -737,19 +750,10 @@ void step(POINT p)
         if (hint && inside && promote(p))
         {
             openBar(false);
-            keyboardMode = false;
             hover = hit(int((p.y - screen.top) / scale), height);
             dirty = true;
         }
-        if (!keyboardMode && !inside)
-        {
-            if (!away)
-                away = now;
-            if (now - away >= (hint ? hintLeave : leaveDelay))
-                dismiss();
-        }
-        else
-            away = 0;
+        updateLeaveTimer(inside, now);
         if (active && prefs.clockVisible && !hint && page < 0 && now >= refresh)
         {
             status();
@@ -938,7 +942,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         {
             float localX = GET_X_LPARAM(l) / scale - slide;
             int i = localX < 0 ? -1 : pointerRow(int(localX), int(GET_Y_LPARAM(l) / scale));
-            keyboardMode = false;
+            away = 0;
             if (i != hover)
             {
                 hover = i;
@@ -983,7 +987,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l)
             constexpr int order[] = {7, 8, 9, 0, 1, 2, 3, 4, 5, 6};
             auto pos = find(begin(order), end(order), hover) - begin(order);
             bool back = w == VK_UP || w == VK_LEFT || (w == VK_TAB && down(VK_SHIFT));
-            keyboardMode = true;
+            away = 0;
             if (hover >= 0 && hover < 6 && (w == VK_UP || w == VK_DOWN))
             {
                 if (w == VK_UP)
@@ -998,7 +1002,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         }
         if (w == VK_DOWN || w == VK_UP || w == VK_TAB)
         {
-            keyboardMode = true;
+            away = 0;
             bool backwards = w == VK_UP || (w == VK_TAB && down(VK_SHIFT));
             hover = hover < 0 || hover >= count ? (backwards ? count - 1 : 0)
                                                 : (hover + count + (backwards ? -1 : 1)) % count;
@@ -1154,12 +1158,21 @@ int test()
     SendMessage(bar, WM_KEYDOWN, VK_DOWN, 0);
     if (hover != 1)
         return 22;
+    updateLeaveTimer(false, 100);
+    updateLeaveTimer(false, 10099);
+    if (!active || hover != 1)
+        return 46;
     SendMessage(bar, WM_KEYDOWN, VK_RETURN, 0);
-    if (page != 1)
+    if (page != 1 || away)
         return 23;
+    updateLeaveTimer(false, 10100);
+    updateLeaveTimer(false, 20099);
+    if (!active)
+        return 47;
     SendMessage(bar, WM_KEYDOWN, VK_BACK, 0);
-    if (page != -1)
+    if (page != -1 || hover != 1 || away)
         return 24;
+    updateLeaveTimer(false, 20100);
     SendMessage(bar, WM_KEYDOWN, VK_ESCAPE, 0);
     if (active)
         return 25;
@@ -1169,6 +1182,31 @@ int test()
     openBar(false);
     if (opacity != 1 || IsWindowVisible(watch))
         return 43;
+    SendMessage(bar, WM_MOUSEMOVE, 0, MAKELPARAM(px(rail / 2), px(first(height) + 4 * rowPitch + 40)));
+    if (hover != 4)
+        return 48;
+    updateLeaveTimer(false, 100);
+    updateLeaveTimer(true, 9900);
+    updateLeaveTimer(false, 10000);
+    updateLeaveTimer(false, 19999);
+    if (!active || away != 10000)
+        return 49;
+    updateLeaveTimer(false, 20000);
+    if (active || IsWindowVisible(bar))
+        return 50;
+    for (int flyout : {1, 3, 4})
+    {
+        openBar(false);
+        invoke(flyout);
+        updateLeaveTimer(false, 1);
+        updateLeaveTimer(false, 10000);
+        if (!active || page != flyout)
+            return 51;
+        updateLeaveTimer(false, 10001);
+        if (active)
+            return 52;
+    }
+    openBar(false);
     dismiss();
     if (IsWindowVisible(bar))
         return 44;
